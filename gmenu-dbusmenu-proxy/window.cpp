@@ -42,7 +42,16 @@ Window::Window(const QString &serviceName)
     DBusMenuTypes_register();
 }
 
-Window::~Window() = default;
+Window::~Window()
+{
+    if (!m_proxyObjectPath.isEmpty()) {
+        auto bus = QDBusConnection::sessionBus();
+        bus.unregisterObject(m_proxyObjectPath);
+        for (const auto &request : std::as_const(m_pendingGetLayouts)) {
+            bus.send(request.createErrorReply(QDBusError::UnknownObject, QStringLiteral("Menu was removed")));
+        }
+    }
+}
 
 void Window::init()
 {
@@ -76,11 +85,7 @@ void Window::init()
             onActionsChanged(dirtyActions, s_applicationActionsPrefix);
         });
         connect(m_applicationActions, &Actions::loaded, this, [this] {
-            if (m_menuInited) {
-                onActionsChanged(m_applicationActions->getAll().keys(), s_applicationActionsPrefix);
-            } else {
-                initMenu();
-            }
+            onActionsChanged(m_applicationActions->getAll().keys(), s_applicationActionsPrefix);
         });
         m_applicationActions->load();
     }
@@ -91,11 +96,7 @@ void Window::init()
             onActionsChanged(dirtyActions, s_unityActionsPrefix);
         });
         connect(m_unityActions, &Actions::loaded, this, [this] {
-            if (m_menuInited) {
-                onActionsChanged(m_unityActions->getAll().keys(), s_unityActionsPrefix);
-            } else {
-                initMenu();
-            }
+            onActionsChanged(m_unityActions->getAll().keys(), s_unityActionsPrefix);
         });
         m_unityActions->load();
     }
@@ -106,14 +107,12 @@ void Window::init()
             onActionsChanged(dirtyActions, s_windowActionsPrefix);
         });
         connect(m_windowActions, &Actions::loaded, this, [this] {
-            if (m_menuInited) {
-                onActionsChanged(m_windowActions->getAll().keys(), s_windowActionsPrefix);
-            } else {
-                initMenu();
-            }
+            onActionsChanged(m_windowActions->getAll().keys(), s_windowActionsPrefix);
         });
         m_windowActions->load();
     }
+
+    initMenu();
 }
 
 WId Window::winId() const
@@ -197,7 +196,7 @@ void Window::initMenu()
         return;
     }
 
-    if (!registerDBusObject()) {
+    if (m_proxyObjectPath.isEmpty() && !registerDBusObject()) {
         return;
     }
 
@@ -249,22 +248,27 @@ void Window::menuChanged(const QList<uint> &menuIds)
 void Window::onMenuSubscribed(uint id)
 {
     // When it was a delayed GetLayout request, send the reply now
-    const auto pendingReplies = m_pendingGetLayouts.values(id);
+    const auto menu = qobject_cast<Menu *>(sender());
+    const auto key = qMakePair(menu, id);
+    const auto pendingReplies = m_pendingGetLayouts.values(key);
+    m_pendingGetLayouts.remove(key);
     if (!pendingReplies.isEmpty()) {
         for (const auto &pendingReply : pendingReplies) {
             if (pendingReply.type() != QDBusMessage::InvalidMessage) {
                 auto reply = pendingReply.createReply();
 
                 DBusMenuLayoutItem item;
-                uint revision = GetLayout(Utils::treeStructureToInt(id, 0, 0), 0, {}, item);
+                item.id = pendingReply.arguments().constFirst().toInt();
+                const uint revision = menu == m_currentMenu && menu->hasSubscription(id)
+                    ? GetLayout(Utils::treeStructureToInt(id, 0, 0), 0, {}, item)
+                    : 1;
 
                 reply << revision << QVariant::fromValue(std::move(item));
 
                 QDBusConnection::sessionBus().send(reply);
             }
         }
-        m_pendingGetLayouts.remove(id);
-    } else {
+    } else if (menu == m_currentMenu && menu->hasSubscription(id)) {
         Q_EMIT LayoutUpdated(2 /*revision*/, id);
     }
 }
@@ -421,8 +425,10 @@ uint Window::GetLayout(int parentId, int recursionDepth, const QStringList &prop
 
     if (!m_currentMenu->hasSubscription(subscription)) {
         // let's serve multiple similar requests in one go once we've processed them
-        m_pendingGetLayouts.insert(subscription, message());
-        setDelayedReply(true);
+        if (calledFromDBus()) {
+            m_pendingGetLayouts.insert(qMakePair(m_currentMenu, uint(subscription)), message());
+            setDelayedReply(true);
+        }
 
         m_currentMenu->start(subscription);
         return 1;
