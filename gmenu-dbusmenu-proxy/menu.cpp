@@ -25,7 +25,14 @@ Menu::Menu(const QString &serviceName, const QString &objectPath, QObject *paren
     connect(m_interface.get(), &OrgGtkMenusInterface::Changed, this, &Menu::onMenuChanged);
 }
 
-Menu::~Menu() = default;
+Menu::~Menu()
+{
+    const auto subscriptions = m_subscriptions + m_pendingSubscriptions;
+    if (!subscriptions.isEmpty()) {
+        // Start and End are sent on the same connection, including when a Start reply is pending.
+        m_interface->End(subscriptions);
+    }
+}
 
 void Menu::cleanup()
 {
@@ -34,7 +41,7 @@ void Menu::cleanup()
 
 void Menu::start(uint id)
 {
-    if (m_subscriptions.contains(id)) {
+    if (m_subscriptions.contains(id) || m_pendingSubscriptions.contains(id)) {
         return;
     }
 
@@ -42,11 +49,13 @@ void Menu::start(uint id)
 
     // dbus-send --print-reply --session --dest=:1.103 /org/libreoffice/window/104857641/menus/menubar org.gtk.Menus.Start array:uint32:0
 
+    m_pendingSubscriptions.append(id);
     QDBusPendingReply<GMenuItemList> reply = m_interface->Start(QList<uint>{id});
     auto *watcher = new QDBusPendingCallWatcher(reply, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id](QDBusPendingCallWatcher *watcher) {
         QScopedPointer<QDBusPendingCallWatcher, QScopedPointerDeleteLater> watcherPtr(watcher);
 
+        m_pendingSubscriptions.removeOne(id);
         QDBusPendingReply<GMenuItemList> reply = *watcherPtr;
         if (reply.isError()) {
             qCWarning(DBUSMENUPROXY) << "Failed to start subscription to" << id << "on" << m_interface->service() << "at" << m_interface->path()
@@ -58,12 +67,6 @@ void Menu::start(uint id)
             const auto menus = reply.value();
             for (const auto &menu : menus) {
                 m_menus[menu.id].append(menus);
-            }
-
-            // LibreOffice on startup fails to give us some menus right away, we'll also subscribe in onMenuChanged() if necessary
-            if (menus.isEmpty()) {
-                qCWarning(DBUSMENUPROXY) << "Got an empty menu for" << id << "on" << m_interface->service() << "at" << m_interface->path();
-                return;
             }
 
             // TODO are we subscribed to all it returns or just to the ones we requested?

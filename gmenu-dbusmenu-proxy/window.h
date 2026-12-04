@@ -112,7 +112,7 @@ private:
 
     QString m_proxyObjectPath; // our object path on this proxy app
 
-    QMultiHash<int, QDBusMessage> m_pendingGetLayouts;
+    QMultiHash<QPair<Menu *, uint>, QDBusMessage> m_pendingGetLayouts;
 
     Menu *m_applicationMenu = nullptr;
     Menu *m_menuBar = nullptr;

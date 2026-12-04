@@ -59,6 +59,7 @@ private:
     void menuChanged(const GMenuChangeList &changes);
 
     // QSet?
+    QList<uint> m_pendingSubscriptions;
     QList<uint> m_subscriptions; // keeps track of which menu trees we're subscribed to
 
     QHash<uint, GMenuItemList> m_menus;
