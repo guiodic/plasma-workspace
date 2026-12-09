@@ -21,24 +21,29 @@ Kirigami.FormEntry {
     id: labelEntry
     property string labelText: menuLabel.text
 
-    title: i18nc("@label:textbox", "Text label:")
+    title: i18ndc("libkicker", "@label:textbox", "Text label:")
     enabled: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
     contentItem: Kirigami.ActionTextField {
         id: menuLabel
         text: labelEntry.labelText
-        placeholderText: i18nc("@info:placeholder", "Type here to add a text label")
+        placeholderText: i18ndc("libkicker", "@info:placeholder", "Type here to add a text label")
         onEditingFinished: {
             labelEntry.labelText = menuLabel.text
         }
         rightActions: QQC2.Action {
             icon.name: "edit-clear"
             enabled: menuLabel.text !== ""
-            text: i18nc("@action:button", "Reset menu label")
+            text: i18ndc("libkicker", "@action:button", "Reset menu label")
             onTriggered: {
                 menuLabel.clear()
                 labelEntry.labelText = ""
             }
         }
     }
-    subtitle: enabled ? "" : i18nc("@info", "A text label cannot be set when the Panel is vertical.")
+    trailingItems: [
+        Kirigami.ContextualHelpButton {
+            toolTipText: i18ndc("libkicker", "@info:usagetip", "You can use basic html markup, like <tt>&&lt;b&&gt;</tt> to make text <b>bold</b>. To use an actual &&lt; character, type <tt>&&amp;lt;</tt>")
+        }
+    ]
+    subtitle: enabled ? "" : i18ndc("libkicker", "@info", "A text label cannot be set when the Panel is vertical.")
 }
