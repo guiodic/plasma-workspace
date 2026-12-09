@@ -196,7 +196,7 @@ void Window::initMenu()
         return;
     }
 
-    if (m_proxyObjectPath.isEmpty() && !registerDBusObject()) {
+    if (!registerDBusObject()) {
         return;
     }
 
@@ -324,7 +324,9 @@ void Window::onActionsChanged(const QStringList &dirty, const QString &prefix)
 
 bool Window::registerDBusObject()
 {
-    Q_ASSERT(m_proxyObjectPath.isEmpty());
+    if (!m_proxyObjectPath.isEmpty()) {
+        return true;
+    }
 
     static int menus = 0;
     ++menus;
